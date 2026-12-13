@@ -10,6 +10,7 @@ export const ALGORITHMS = {
  soft:['QD-ACE · Soft','不硬刪動作，只降低高危險動作的選擇機率。','貪婪分數 = Q − λ hits/(n+2)\n探索權重 ∝ exp(−2 hits/(n+2))'],
  hybrid:['QD-ACE · Hybrid','先用 Direct 排除；Q 明顯更高時准許回到候選清單，再用 Soft 排序。','Direct 遮罩；若原始 Q 高於最佳可用 Q + 0.25 則保留\n貪婪分數 = Q − λ hits/(n+2)'],
 };
+export const REWARD_MODES={classic:'經典：終點 −1',goalPlus:'教學：終點 +1'};
 const A=[0,1,2,3];
 export const SELECTIONS=['←','→','↑','↓'];
 const prng=seed=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
@@ -17,7 +18,11 @@ const maxAt=(q,s,actions=A)=>Math.max(...actions.map(a=>q[4*s+a]));
 const minAt=(q,s)=>Math.min(...A.map(a=>q[4*s+a]));
 function best(q,s,acts,rng){const m=maxAt(q,s,acts), ks=acts.filter(a=>q[4*s+a]===m);return ks[Math.floor(rng()*ks.length)]}
 export function createSession(cfg){
- const {mode,w,h,kind,epsilon,alpha,gamma,cap,seed,alphaD,gammaD,lambda}=cfg, board=boardFor(w,h,kind);
+ const {mode,w,h,kind,epsilon,alpha,gamma,cap,seed,alphaD,gammaD,lambda,rewardMode='classic'}=cfg;
+ const baseBoard=boardFor(w,h,kind);
+ const board=rewardMode==='classic'?baseBoard:{...baseBoard,transition(...args){
+  const e=baseBoard.transition(...args);return e.win?{...e,r:1}:e;
+ }};
  const n=w*h*4, D=new Float64Array(n), tried=new Uint32Array(n), hits=new Uint32Array(n);
  const vanilla=MODES.includes(mode), old=vanilla?makeRun(board,mode,cfg):null;
  const q=old?old.q:new Float64Array(n), qa=new Float64Array(n), qb=new Float64Array(n);
@@ -82,10 +87,11 @@ export function validateConfig(x){
  for(const [k,lo,hi] of [['w',3,40],['h',3,40],['cap',10,2000],['seed',0,4294967295],['budget',1,MAX],['alpha',.01,1],['gamma',0,1],['epsilon',0,1],['alphaD',.01,1],['gammaD',0,1],['lambda',0,20]]){
   if(!Number.isFinite(x[k])||x[k]<lo||x[k]>hi||(['w','h','cap','seed','budget'].includes(k)&&!Number.isInteger(x[k])))throw Error('設定數值超出範圍：'+k);
  }
+ if(!Object.hasOwn(REWARD_MODES,x.rewardMode??'classic'))throw Error('獎勵模式無效');
  if(!Object.hasOwn(ALGORITHMS,x.mode)||!['cliff','slip','grid'].includes(x.kind))throw Error('演算法或地圖無效');
  return x;
 }
 export const MAX_STEPS=MAX;
 export function series(run,kind){return kind==='episode'?run.episodes.map(e=>e.steps):run.rewards}
-export function compatible(r,s){return ['w','h','kind','seed','epsilon','alpha','gamma','cap','budget'].every(k=>r.cfg[k]===s.cfg[k])}
+export function compatible(r,s){return (r.cfg.rewardMode??'classic')===(s.cfg.rewardMode??'classic')&&['w','h','kind','seed','epsilon','alpha','gamma','cap','budget'].every(k=>r.cfg[k]===s.cfg[k])}
 

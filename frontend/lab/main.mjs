@@ -1,4 +1,4 @@
-import {ALGORITHMS,SELECTIONS,createSession,validateConfig,compatible} from './engine.mjs';
+import {ALGORITHMS,REWARD_MODES,SELECTIONS,createSession,validateConfig,compatible} from './engine.mjs';
 import * as records from './records.mjs';
 import {draw,COLORS} from './chart.mjs';
 
@@ -15,10 +15,12 @@ for(const [title,keys] of [['基準',['q','sarsa','expected','double']],['雙表
  $('mode').append(g);
 }
 const NUM=['w','h','budget','seed','cap','alpha','gamma','epsilon','alphaD','gammaD','lambda'];
-function config(){const data=new FormData(form),c={mode:data.get('mode'),kind:data.get('kind')};for(const k of NUM)c[k]=data.get(k)===''?NaN:Number(data.get(k));return validateConfig(c)}
+function config(){const data=new FormData(form),c={mode:data.get('mode'),kind:data.get('kind'),rewardMode:data.get('rewardMode')??'classic'};for(const k of NUM)c[k]=data.get(k)===''?NaN:Number(data.get(k));return validateConfig(c)}
 function labelAlgo(){
  const c=$('mode').value;const [,note,formula]=ALGORITHMS[c];
  status('algorithm-note',note);status('formula',formula);
+ $('reward-note').hidden=c!=='min'||new FormData(form).get('rewardMode')==='goalPlus';
+ status('reward-note','QD-Min 在經典設定收不到正獎勵，左邊 Q⁺ 會一直是 0；要觀察左右表一起更新，請選「教學：終點 +1」。');
  for(const el of form.querySelectorAll('[data-param]'))el.hidden=el.dataset.param==='d'?c!=='min':!['min','soft','hybrid'].includes(c);
 }
 function stop(){busy=false;epoch++}
@@ -113,20 +115,27 @@ function refreshSaved(){
   const l=document.createElement('label'),ck=document.createElement('input'),col=document.createElement('span');
   const n=document.createElement('span'),sub=document.createElement('small');
   ck.type='checkbox';ck.checked=chosen.has(r.id);n.textContent=r.name;n.className='name';
-  sub.textContent=`${ALGORITHMS[r.cfg.mode][0]} · ${MAP[r.cfg.kind]} ${r.cfg.w}×${r.cfg.h} · seed ${r.cfg.seed} · ${fmt(r.rewards.length)} 步`;
+  sub.textContent=`${ALGORITHMS[r.cfg.mode][0]} · ${MAP[r.cfg.kind]} ${r.cfg.w}×${r.cfg.h} · ${REWARD_MODES[r.cfg.rewardMode??'classic']} · seed ${r.cfg.seed} · ${fmt(r.rewards.length)} 步`;
   ck.onchange=()=>{if(ck.checked&&chosen.size>=6){ck.checked=false;status('storage-status','最多一起比較六筆。請先取消勾選一筆。');return}
    if(ck.checked)chosen.add(r.id);else chosen.delete(r.id);refreshCharts()};
   col.append(n,sub);l.append(ck,col);return l;
  }));
  if(!stack.length)status('saved','還沒有已儲存的實驗。');
- $('export').disabled=!stack.length;refreshCharts();
+ const parts=records.backupParts(stack), region=$('backup-parts');
+ $('backup').hidden=!parts.length;
+ region.replaceChildren(...parts.map((chunk,i)=>{
+  const b=document.createElement('button');b.type='button';b.textContent=`下載 ${i+1}/${parts.length}（${chunk.length} 筆）`;
+  b.onclick=()=>download(chunk,`rl-lab-backup-${i+1}-of-${parts.length}.json`);return b;
+ }));
+ refreshCharts();
 }
 function activeRecords(){return [...chosen].map(id=>saved.find(r=>r.id===id)).filter(Boolean)}
 function refreshCharts(){
  const list=activeRecords(), legend=$('legend');
+ $('export').disabled=!list.length;
  legend.replaceChildren(...list.map((r,i)=>{const el=document.createElement('span'), line=document.createElement('i');line.style.background=COLORS[i];el.append(line,r.name+' · '+ALGORITHMS[r.cfg.mode][0]);return el}));
  const mixed=list.some(r=>!compatible(list[0],r)||r.rewards.length!==list[0].rewards.length);
- $('condition-warning').hidden=!mixed;status('condition-warning','有些紀錄的地圖、種子、訓練步數或共用參數不相同，可疊圖查看，但不能把差異只歸因於演算法。');
+ $('condition-warning').hidden=!mixed;status('condition-warning','有些紀錄的地圖、獎勵設定、種子、訓練步數或共用參數不相同，可疊圖查看，但不能把差異只歸因於演算法。');
  for(const type of ['episode','reward']){
   const row=document.querySelector(`[data-chart="${type}"]`);
   draw($('chart-'+type),type,list,row.querySelector('[data-from]').valueAsNumber,row.querySelector('[data-to]').valueAsNumber,$('smooth').checked);
@@ -142,14 +151,15 @@ $('save').onclick=async()=>{
  catch(e){status('storage-status','無法儲存：'+e.message)}
  finally{paint()}
 };
-$('export').onclick=()=>{
- const data=new Blob([JSON.stringify(records.pack(saved))],{type:'application/json'});const url=URL.createObjectURL(data),a=document.createElement('a');
- a.href=url;a.download='rl-lab-runs.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-};
+function download(list,name){
+ const data=new Blob([JSON.stringify(records.pack(list))],{type:'application/json'});const url=URL.createObjectURL(data),a=document.createElement('a');
+ a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+$('export').onclick=()=>{const list=activeRecords();if(list.length)download(list,'rl-lab-selected.json')};
 $('import').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
  try{
-  if(file.size>24*1024*1024)throw Error('檔案超過 24 MB');
+  if(file.size>records.MAX_IMPORT_BYTES)throw Error('檔案超過 24 MB');
   const got=records.unpack(JSON.parse(await file.text())),ids=new Set(saved.map(r=>r.id));
   const list=got.filter(x=>{if(ids.has(x.id))return false;ids.add(x.id);return true});
   await records.saveAll(list);saved.push(...list);refreshSaved();status('storage-status',`匯入 ${list.length} 筆，略過 ${got.length-list.length} 筆重複紀錄。`);

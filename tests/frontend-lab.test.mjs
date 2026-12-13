@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ALGORITHMS,createSession,validateConfig,compatible} from '../frontend/lab/engine.mjs';
-import {snapshot,pack,unpack} from '../frontend/lab/records.mjs';
+import {snapshot,pack,unpack,backupParts,MAX_IMPORT_BYTES} from '../frontend/lab/records.mjs';
 import {extrema,average} from '../frontend/lab/chart.mjs';
 import {boardFor,makeRun} from '../frontend/sarsa-engine.mjs';
 const config={w:10,h:10,kind:'slip',mode:'q',epsilon:.1,alpha:.5,gamma:.98,cap:500,seed:1947,budget:2000,alphaD:.1,gammaD:.5,lambda:1};
@@ -93,4 +93,28 @@ test('workbench interaction wiring: run/save A, switch and save B, overlay and z
  const button=get('d-grid').children[0].children[2];button.events.click();
  assert.match(get('cell-title').textContent,/第 1 列、第 3 欄/);
  assert.equal(get('cell-details').children.length,4);
+});
+
+test('QD-Min preserves classic zero Q+; +1 goal propagates and round trips',()=>{
+ const base={...config,w:5,h:5,kind:'grid',mode:'min',budget:5000};
+ const classic=createSession({...base,rewardMode:'classic'}), teaching=createSession({...base,rewardMode:'goalPlus'});
+ for(let i=0;i<5000;i++){classic.step();teaching.step()}
+ assert.ok(classic.stats.wins>0&&teaching.stats.wins>0);
+ assert.ok(classic.q.every(x=>x===0));
+ assert.ok(teaching.q.some(x=>x>0)&&teaching.D.some(x=>x<0));
+ const a=snapshot(classic,'classic',{id:'classic'}),b=snapshot(teaching,'teaching',{id:'teaching'});
+ assert.ok(!compatible(a,b));
+ assert.deepEqual(unpack(JSON.parse(JSON.stringify(pack([a,b])))),[a,b]);
+ console.log('QD-Min check:',classic.q.filter(x=>x!==0).length,teaching.q.filter(x=>x!==0).length,'nonzero Q entries');
+});
+test('21 maximum-length runs are exported in restorable batches',()=>{
+ const template={id:'',name:'backup',created:1,cfg:{...config,budget:50000},rewards:Array(50000).fill(-1),episodes:[],stats:{collisions:0}};
+ const sample=Array.from({length:21},(_,i)=>({...template,id:'b'+i}));
+ assert.throws(()=>unpack(pack(sample)),/太大/);
+ const chunks=backupParts(sample);
+ assert.deepEqual(chunks.map(x=>x.length),[20,1]);
+ assert.deepEqual(chunks.flatMap(chunk=>{
+  const str=JSON.stringify(pack(chunk));assert.ok(new Blob([str]).size<=MAX_IMPORT_BYTES);
+  return unpack(JSON.parse(str)).map(v=>v.id);
+ }),sample.map(x=>x.id));
 });
