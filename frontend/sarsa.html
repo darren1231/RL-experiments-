@@ -1,0 +1,46 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SARSA 訓練實驗室｜自訂地圖</title><link rel="stylesheet" href="style.css"><script type="module" src="sarsa-ui.mjs"></script><style>
+.s-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}.s-form select,.s-form input{width:100%;min-height:42px;min-width:0}.controls label{max-width:100%;min-width:0}.controls input{max-width:100%;min-height:40px}#save-form{align-items:end}#compare select{font-size:16px}#compare .controls label{display:grid;gap:4px;width:min(100%,270px)}#import-runs{width:100%}#record-a,#record-b,#save-status{overflow-wrap:anywhere}.s-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.s-layout>.card{min-width:0}.s-map{width:min(100%,550px);height:auto;max-height:440px;background:#101a2b;border-radius:8px}.s-chart{display:block;width:100%;height:auto;background:#101a2b;border-radius:8px}.s-stats{display:grid;gap:8px}.s-stats div{padding:8px 10px;background:#152239;border-radius:6px}.s-legend{display:flex;flex-wrap:wrap;gap:12px;margin:6px 0 9px}.s-legend span{display:inline-flex;align-items:center;gap:6px}.s-key{width:13px;height:3px;background:var(--c);display:inline-block}.s-rules{margin:6px 0}.s-error{color:#ffb1ab}.s-mono{font-family:monospace;overflow-wrap:anywhere}@media(max-width:740px){.s-layout{grid-template-columns:minmax(0,1fr)}}@media(max-width:350px){.s-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#compare{scroll-margin-top:12px}
+.compare-entry{display:inline-flex;align-items:center;justify-content:center;min-height:44px;box-sizing:border-box;background:#ffba72;color:#171e2d;font-weight:750;padding:8px 13px;border-radius:8px;text-decoration:none}
+.compare-entry:hover,.compare-entry:focus-visible{background:#ffd0a2}
+.compare-legend{gap:8px 18px}.compare-legend span{min-width:0;overflow-wrap:anywhere}.compare-legend .s-key{width:22px;height:0;background:transparent;border-top:3px solid var(--c);flex:none}.compare-legend .s-dash{border-top-style:dashed}
+@media(max-width:480px){#save-form .compare-entry{width:100%}}
+</style></head><body><main>
+<header><p><a href="./">← 迷宮實驗室</a> · <a href="budget.html">風險預算雙表</a></p><div class="brand">RL LAB / LIVE COMPARISON</div><h1>SARSA <span>訓練實驗室</span></h1><p>一次只跑一種演算法。把每次的設定與數據存成獨立紀錄，再選兩筆疊圖，放大你想比較的區間。</p></header>
+<section class="card"><h2>設定與訓練</h2><form id="settings"><div class="s-form">
+<label>地圖<select id="kind"><option value="cliff">懸崖行走</option><option value="grid">空白迷宮</option><option value="slip">懸崖＋15% 隨機指令</option></select></label>
+<label>寬（欄數）<input id="width" type="number" min="3" max="40" step="1" value="12" required></label>
+<label>高（列數）<input id="height" type="number" min="3" max="40" step="1" value="4" required></label>
+<label>演算法<select id="mode"><option value="sarsa">SARSA</option><option value="q">Q-learning</option><option value="expected">Expected SARSA</option></select></label>
+<label>探索率 ε<input id="eps" type="number" min="0" max="1" step=".01" value=".10" required></label>
+<label>亂數種子<input id="seed" type="number" min="0" max="4294967295" step="1" value="1947" required></label><label>學習率 α<input id="alpha" type="number" min=".01" max="1" step=".01" value=".50" required></label><label>折扣率 γ<input id="gamma" type="number" min="0" max="1" step=".01" value="1" required></label><label>每回合上限<input id="cap" type="number" min="10" max="2000" step="1" value="500" required></label></div>
+<div class="controls"><button class="primary" type="submit">套用並重置</button><button id="preset" type="button">標準懸崖 12×4</button><button id="preset5" type="button">空白迷宮 5×5</button></div></form>
+<div class="controls"><button class="primary" id="play">播放</button><button id="one">走一步</button><button id="fast">快轉 1,000 步</button><button id="long">快轉 10,000 步</button></div>
+<form id="save-form" class="controls"><label>實驗名稱<input id="run-name" maxlength="80" placeholder="例如 A：SARSA／12×4"></label><button id="save" type="submit">儲存這次實驗</button><a id="compare-entry" class="compare-entry" href="#compare">比較已存實驗（0 筆）↓</a></form><p id="save-status" class="hint" role="status"></p>
+<p id="progress" role="status"></p><p id="pending" class="hint s-error"></p><p id="rules" class="hint s-rules"></p>
+</section>
+<div class="s-layout"><section class="card"><h2 id="map-title">目前地圖</h2><svg id="map" class="s-map" role="img" aria-label="學習中的代理人和地形"></svg><div class="s-legend" id="legend"></div><p class="hint">S 起點、G 終點、紅色是懸崖。色點是目前這次實驗的位置。</p></section>
+<section class="card"><h2>實驗成果</h2><div id="stats" class="s-stats"></div><p class="hint">成功步數只計抵達的回合；照相同步數比較時，也要一起看掉崖和超時。可用掉崖數和超時數判斷：步數少，究竟是更快到終點，還是還沒學會。</p><p class="hint s-mono">Q-learning 用 max Q(s′,·)；SARSA 用下一步確實會執行的 Q(s′,a′)；Expected SARSA 用目前策略加權平均。</p></section></div>
+<section id="compare" tabindex="-1" class="card" aria-labelledby="cmp-title">
+<h2 id="cmp-title">比較已存實驗</h2><p class="hint">在「實驗 A」與「實驗 B」選不同紀錄，兩條曲線會自動疊在下方的同一張圖；不用重新訓練。同一個 X 軸編號只表示同一個回合或累計步數，不代表兩次探索走過相同路線。</p>
+<div class="s-form">
+<label>實驗 A<select id="run-a"></select></label><label>實驗 B<select id="run-b"></select></label>
+</div>
+<p id="record-a"></p><p id="record-b"></p><p id="compare-note" class="hint" role="status"></p>
+<div class="controls"><button id="export-runs" type="button">匯出全部紀錄 JSON</button><label>匯入紀錄 JSON<input type="file" id="import-runs" accept=".json,application/json"></label></div>
+<p id="storage-note" class="hint">紀錄保存在這個網址、這個瀏覽器。跨裝置或換預覽網址，可用匯出和匯入。不是雲端同步。</p>
+</section>
+<div class="s-layout">
+<section class="card"><h2>實驗比較｜Episode → Step</h2>
+<form id="ep-range"><div class="s-form"><label>Episode 起點<input id="ep-from" type="number" min="1" step="1" value="1" required></label><label>Episode 終點<input id="ep-to" type="number" min="1" step="1" value="1" required></label></div>
+<div class="controls"><button type="submit" class="primary">放大區間</button><button id="ep-full" type="button">顯示全部</button></div></form>
+<p id="ep-window" class="hint" role="status"></p><div id="ep-legend" class="s-legend compare-legend" aria-label="Episode → Step 圖例"></div><svg id="cmp-episode-chart" class="s-chart" viewBox="0 0 540 250" role="img" aria-label="已存實驗比較，橫軸 Episode，縱軸 Step"></svg><p id="cmp-ep-read" class="hint">點圖可看該回合的原始值。</p>
+</section>
+<section class="card"><h2>實驗比較｜Step → Reward</h2>
+<form id="rw-range"><div class="s-form"><label>Step 起點<input id="rw-from" type="number" min="1" step="1" value="1" required></label><label>Step 終點<input id="rw-to" type="number" min="1" step="1" value="1" required></label></div>
+<div class="controls"><button type="submit" class="primary">放大區間</button><button id="rw-full" type="button">顯示全部</button></div></form>
+<p id="rw-window" class="hint" role="status"></p><div id="rw-legend" class="s-legend compare-legend" aria-label="Step → Reward 圖例"></div><svg id="cmp-reward-chart" class="s-chart" viewBox="0 0 540 250" role="img" aria-label="已存實驗比較，橫軸 Step，縱軸 Reward"></svg><p id="cmp-rw-read" class="hint">淡線：實得獎勵。亮線：最近 100 步平均。可點圖看原始值。</p>
+</section></div><div class="s-layout"><section class="card"><h2>每回合用了幾步？</h2><svg class="s-chart" id="episode-chart" tabindex="0" viewBox="0 0 540 250" role="img" aria-label="橫軸 episode，縱軸 step"></svg><p id="ep-read" class="hint"></p><p class="hint">X：已結束的回合編號（Episode）。Y：該回合步數（Step）。掉崖後回起點仍算同一回合；到終點或達到回合上限才結束。</p></section>
+<section class="card"><h2>每一步拿到多少 reward？</h2><svg class="s-chart" id="reward-chart" tabindex="0" viewBox="0 0 540 250" role="img" aria-label="橫軸 step，縱軸 reward"></svg><p id="rw-read" class="hint"></p><p class="hint">X：累計訓練步數（Step）。Y：實得 Reward。淡線為每步實值，亮線為最近 100 步平均；資料多時保留區間極值，避免掉崖尖峰被抽樣漏掉。</p></section></div>
+</main></body></html>

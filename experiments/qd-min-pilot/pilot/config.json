@@ -1,0 +1,11 @@
+{
+  "unit": false,
+  "seeds": 30,
+  "base": 2026121201,
+  "cap": 7500,
+  "interval": 250,
+  "jobs": 5,
+  "out": "pilot",
+  "cases": "empty5-A,obs5-A,obs10-A,obs10-B,cliff-A,cliff-classic",
+  "arms": "QL,SARSA,ExpectedSARSA,DoubleQL,QD-Min,QD-Decay,QL+D,Random,Positive,QD-Immediate,QD-Mean,QD-Expected,QD-Stop,QD-Collision,QD-Explore"
+}
